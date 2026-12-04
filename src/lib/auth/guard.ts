@@ -6,6 +6,7 @@ import {
   getAccessMode,
   getAllowServerKeysMode,
   getAuthSecret,
+  getLoginPath,
   isAuthEnabled,
   type PublicUser,
 } from './config';
@@ -116,7 +117,7 @@ export async function requireAuth(req: NextRequest): Promise<AuthGuardResult> {
   }
 
   const res = NextResponse.json(
-    { error: '请先登录', code: 'AUTH_REQUIRED' },
+    { error: '请先登录', code: 'AUTH_REQUIRED', loginPath: getLoginPath() },
     { status: 401 },
   );
   if (hadCookie) {

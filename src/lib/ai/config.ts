@@ -477,11 +477,90 @@ export function hasUsableVisionConfig(cfg?: Partial<AiProviderConfig> | null): b
   return KNOWN_MULTIMODAL_LLM_RE.test(llmModel);
 }
 
+export const SERVER_KEY_PROTECTED_MESSAGE =
+  '该 API Key 受服务器保护，仅限管理员账号使用。请填写您自己的 API Key。';
+
+export class ProtectedServerKeyError extends Error {
+  readonly code = 'SERVER_KEY_PROTECTED' as const;
+  readonly status = 403 as const;
+
+  constructor(message = SERVER_KEY_PROTECTED_MESSAGE) {
+    super(message);
+    this.name = 'ProtectedServerKeyError';
+  }
+}
+
+export function isProtectedServerKeyError(err: unknown): err is ProtectedServerKeyError {
+  if (err instanceof ProtectedServerKeyError) return true;
+  return Boolean(
+    err &&
+      typeof err === 'object' &&
+      'code' in err &&
+      (err as { code?: unknown }).code === 'SERVER_KEY_PROTECTED',
+  );
+}
+
+function normalizeApiKeyForMatch(raw?: string | null): string {
+  return (raw || '').trim().replace(/^Bearer\s+/i, '').trim();
+}
+
+function constantTimeStringEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export function getProtectedServerApiKeys(): string[] {
+  const candidates: string[] = [
+    process.env.AI_LLM_API_KEY || '',
+    process.env.AI_VISION_API_KEY || '',
+    process.env.AI_IMAGE_API_KEY || '',
+    process.env.GEMINI_API_KEY || '',
+    process.env.AI_ASSET_API_KEY || '',
+    ...(process.env.AUTH_PROTECTED_KEYS || '').split(/[\s,;]+/),
+  ];
+  const unique = new Set<string>();
+  for (const raw of candidates) {
+    const clean = normalizeApiKeyForMatch(raw);
+    if (clean) unique.add(clean);
+  }
+  return Array.from(unique);
+}
+
+export function assertClientKeysNotServerProtected(
+  clientConfig?: Partial<AiProviderConfig> | null,
+): void {
+  if (!clientConfig) return;
+  const protectedKeys = getProtectedServerApiKeys();
+  if (protectedKeys.length === 0) return;
+  const submitted = [
+    clientConfig.llmApiKey,
+    clientConfig.visionApiKey,
+    clientConfig.imageApiKey,
+    clientConfig.assetApiKey,
+  ];
+  for (const raw of submitted) {
+    const clean = normalizeApiKeyForMatch(raw);
+    if (!clean) continue;
+    for (const secretKey of protectedKeys) {
+      if (constantTimeStringEqual(clean, secretKey)) {
+        throw new ProtectedServerKeyError();
+      }
+    }
+  }
+}
+
 export function resolveAiConfig(
   clientConfig?: Partial<AiProviderConfig> | null,
   opts?: { allowEnvKeys?: boolean },
 ): AiProviderConfig {
   const allowEnvKeys = opts?.allowEnvKeys !== false;
+  if (!allowEnvKeys) {
+    assertClientKeysNotServerProtected(clientConfig);
+  }
   const pick = (clientVal?: string, envVal?: string, fallback = '') =>
     (clientVal && clientVal.trim()) || (envVal && envVal.trim()) || fallback;
   const pickKey = (clientVal?: string, envVal?: string, fallback = '') =>

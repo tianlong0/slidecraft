@@ -184,7 +184,9 @@ npm run dev
 | `AUTH_ENABLED` | `false`（默认）/ `true` | 是否开启多用户登录与工作区隔离（本地开发默认关闭） |
 | `AUTH_ACCESS_MODE` | `required`（默认）/ `guest-byok` | `required` 强制登录访问；`guest-byok` 允许公开访客免登录以 BYOK 模式体验，管理员与成员走 `/login` |
 | `AUTH_SECRET` | 必填（`>=32` 位随机字符） | 开启 `AUTH_ENABLED=true` 时必填，可用 `openssl rand -hex 32` 生成 |
-| `AUTH_ALLOW_SERVER_KEYS` | `admin`（默认）/ `all` / `none` | 控制谁可回退使用服务端 `AI_*_API_KEY`；在 `guest-byok` 模式下，访客**永远禁止**使用服务端密钥 |
+| `AUTH_ALLOW_SERVER_KEYS` | `admin`（默认）/ `all` / `none` | 控制谁可回退使用服务端 `AI_*_API_KEY`；在 `guest-byok` 模式下，访客**永远禁止**使用服务端密钥，且禁止非管理员在网页中提交任何服务端托管密钥（`403 SERVER_KEY_PROTECTED`） |
+| `AUTH_LOGIN_PATH` | `/login`（默认） | 可自定义登录页入口路径（例如 `/admin-portal`）；设置后原 `/login` 自动返回 `404` 隐藏 |
+| `AUTH_PROTECTED_KEYS` | 留空（逗号分隔） | 可选额外受保护密钥列表（除 `AI_*_API_KEY` 外），禁止游客/非管理员账号在前端提交使用 |
 | `AUTH_REGISTRATION_MODE` | `invite`（默认）/ `open` / `closed` | 首个管理员注册后的新成员注册策略；`invite` 配合 `AUTH_INVITE_CODES` 使用 |
 | `AUTH_GUEST_TTL_HOURS` | `48`（范围 `1..720`） | `guest-byok` 模式下访客隔离文稿的自动保留时长（小时） |
 | `AI_ENABLE_VISION_QA` | `false`（默认）/ `true` | 是否启用生成后的视觉医生外科复检修复循环 |

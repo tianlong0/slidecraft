@@ -184,7 +184,9 @@ See [`.env.example`](./.env.example) for the full list of environment variables.
 | `AUTH_ENABLED` | `false` (default) / `true` | Enables multi-user login & workspace isolation (opt-in; off for local dev) |
 | `AUTH_ACCESS_MODE` | `required` (default) / `guest-byok` | `required` gates all routes behind login; `guest-byok` lets public visitors use Studio in strict BYOK mode while admins/members sign in at `/login` |
 | `AUTH_SECRET` | Required (`>=32` random chars) | Mandatory HMAC session secret when `AUTH_ENABLED=true` (e.g. `openssl rand -hex 32`) |
-| `AUTH_ALLOW_SERVER_KEYS` | `admin` (default) / `all` / `none` | Controls who can fall back to server `AI_*_API_KEY` env vars; guests in `guest-byok` mode are **strictly blocked** from using server keys |
+| `AUTH_ALLOW_SERVER_KEYS` | `admin` (default) / `all` / `none` | Controls who can fall back to server `AI_*_API_KEY` env vars; non-admins/guests are **strictly blocked** both from fallback and from submitting any server-managed key (`403 SERVER_KEY_PROTECTED`) |
+| `AUTH_LOGIN_PATH` | `/login` (default) | Optional custom login URL path (e.g. `/admin-portal`); hides `/login` behind HTTP `404` when set |
+| `AUTH_PROTECTED_KEYS` | empty (comma-separated) | Optional additional protected API keys blocked from non-admin/guest client submission |
 | `AUTH_REGISTRATION_MODE` | `invite` (default) / `open` / `closed` | Post-admin self-registration policy (`invite` pairs with `AUTH_INVITE_CODES`) |
 | `AUTH_GUEST_TTL_HOURS` | `48` (range `1..720`) | Retention window (hours) before isolated guest workspaces are auto-pruned |
 | `AI_ENABLE_VISION_QA` | `false` (default) / `true` | Optional post-build Vision QA surgical repair pass |

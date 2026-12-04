@@ -1,5 +1,9 @@
-import { NextRequest } from 'next/server';
-import { resolveAiConfig, type AiProviderConfig } from '@/lib/ai/config';
+import { NextRequest, NextResponse } from 'next/server';
+import {
+  isProtectedServerKeyError,
+  resolveAiConfig,
+  type AiProviderConfig,
+} from '@/lib/ai/config';
 import {
   generateDeckFromOutline,
   PipelineKeyRequiredError,
@@ -27,6 +31,35 @@ export async function POST(req: NextRequest) {
 
   const ownerId = auth.ownerId;
   const allowEnvKeys = auth.allowServerKeys;
+
+  let body: {
+    outline: unknown;
+    sourceText?: string;
+    customDesignSystem?: unknown;
+    customStylePrompt?: string;
+    brandName?: string;
+    brandLogoDataUrl?: string;
+    creationMode?: unknown;
+    extractGraphics?: boolean;
+    enableWebSearch?: boolean;
+    aiConfig?: Partial<AiProviderConfig>;
+  };
+  try {
+    body = (await req.json()) as typeof body;
+  } catch {
+    return NextResponse.json({ error: '请求体 JSON 解析失败' }, { status: 400 });
+  }
+
+  let aiConfig: AiProviderConfig;
+  try {
+    aiConfig = resolveAiConfig(body.aiConfig, { allowEnvKeys });
+  } catch (err) {
+    if (isProtectedServerKeyError(err)) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: 403 });
+    }
+    throw err;
+  }
+
   const encoder = new TextEncoder();
 
   let closed = false;
@@ -69,20 +102,6 @@ export async function POST(req: NextRequest) {
       }, 20_000);
 
       try {
-        const body = (await req.json()) as {
-          outline: unknown;
-          sourceText?: string;
-          customDesignSystem?: unknown;
-          customStylePrompt?: string;
-          brandName?: string;
-          brandLogoDataUrl?: string;
-          creationMode?: unknown;
-          extractGraphics?: boolean;
-          enableWebSearch?: boolean;
-          aiConfig?: Partial<AiProviderConfig>;
-        };
-
-        const aiConfig = resolveAiConfig(body.aiConfig, { allowEnvKeys });
         validateDeckGenerationKeys(aiConfig);
 
         const outline = DeckOutlineSchema.parse(body.outline);

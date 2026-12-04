@@ -41,19 +41,29 @@ export function getScopedAiConfigStorageKey(
 }
 
 /**
- * Clean client-side redirect to `/login?next=<currentPath>` when an authenticated
- * session expires or is revoked.
+ * Clean client-side redirect when an authenticated session expires or is revoked.
+ * Uses server-supplied `loginPath` in `required` mode, or falls back to `/` so
+ * custom `AUTH_LOGIN_PATH` deployments never redirect to a hidden `/login` 404.
  */
-export function redirectToLogin(): void {
+export function redirectToLogin(loginPath?: string): void {
   if (typeof window === 'undefined') return;
+  const cleanLoginPath =
+    loginPath && loginPath.startsWith('/') && !loginPath.startsWith('//') ? loginPath : '';
+  if (!cleanLoginPath) {
+    window.location.replace('/');
+    return;
+  }
   const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-  if (window.location.pathname === '/login' || window.location.pathname.startsWith('/login/')) {
+  if (
+    window.location.pathname === cleanLoginPath ||
+    window.location.pathname.startsWith(`${cleanLoginPath}/`)
+  ) {
     return;
   }
   const target =
     currentPath && currentPath !== '/'
-      ? `/login?next=${encodeURIComponent(currentPath)}`
-      : '/login';
+      ? `${cleanLoginPath}?next=${encodeURIComponent(currentPath)}`
+      : cleanLoginPath;
   window.location.replace(target);
 }
 
@@ -63,10 +73,10 @@ export function redirectToLogin(): void {
  */
 export function checkAuthRequiredResponse(
   res: Response,
-  body?: { code?: string } | null,
+  body?: { code?: string; loginPath?: string } | null,
 ): boolean {
   if (res.status === 401 && body?.code === 'AUTH_REQUIRED') {
-    redirectToLogin();
+    redirectToLogin(body?.loginPath);
     return true;
   }
   return false;
@@ -214,13 +224,18 @@ export function UserMenu({
   const handleLogout = async () => {
     if (loggingOut) return;
     setLoggingOut(true);
+    let redirectTo = '/';
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
+      const res = await fetch('/api/auth/logout', { method: 'POST' });
+      const data = (await res.json().catch(() => ({}))) as { redirectTo?: string };
+      if (data.redirectTo && data.redirectTo.startsWith('/') && !data.redirectTo.startsWith('//')) {
+        redirectTo = data.redirectTo;
+      }
     } catch {
-      // Proceed to login even if request fails transiently
+      // Proceed to home/login even if request fails transiently
     } finally {
       if (typeof window !== 'undefined') {
-        window.location.replace('/login');
+        window.location.replace(redirectTo);
       }
     }
   };

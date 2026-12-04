@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { resolveAiConfig, type AiProviderConfig } from '@/lib/ai/config';
+import {
+  isProtectedServerKeyError,
+  resolveAiConfig,
+  type AiProviderConfig,
+} from '@/lib/ai/config';
 import { generateOutline, PipelineKeyRequiredError } from '@/lib/ai/pipeline';
 import { requireAuth } from '@/lib/auth/guard';
 import { enforceGuestApiRateLimit } from '@/lib/auth/rate-limit';
@@ -76,6 +80,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ outline });
   } catch (err) {
+    if (isProtectedServerKeyError(err)) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: 403 });
+    }
     const message = err instanceof Error ? err.message : '大纲生成失败';
     const code = err instanceof PipelineKeyRequiredError ? err.code : undefined;
     return NextResponse.json({ error: message, ...(code ? { code } : {}) }, { status: 400 });

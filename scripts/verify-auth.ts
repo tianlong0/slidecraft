@@ -5,11 +5,15 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
-import { resolveAiConfig } from '../src/lib/ai/config';
+import {
+  isProtectedServerKeyError,
+  resolveAiConfig,
+} from '../src/lib/ai/config';
 import {
   AUTH_COOKIE_NAME,
   AUTH_GUEST_COOKIE_NAME,
   getAuthSecret,
+  getLoginPath,
   isAuthEnabled,
   isValidUsername,
   normalizeUsername,
@@ -231,6 +235,54 @@ async function runUnitChecks(): Promise<void> {
     assert.equal(safeNextPath('/login'), '/');
     assert.equal(safeNextPath('/login?next=/'), '/');
     assert.equal(safeNextPath('/ok\r\nX-Injected: 1'), '/');
+
+    // Custom AUTH_LOGIN_PATH validation & safeNextPath loop guard
+    const savedLoginPath = process.env.AUTH_LOGIN_PATH;
+    const savedProtectedKeys = process.env.AUTH_PROTECTED_KEYS;
+    const savedUnitLlmKey = process.env.AI_LLM_API_KEY;
+    try {
+      delete process.env.AUTH_LOGIN_PATH;
+      assert.equal(getLoginPath(), '/login');
+      process.env.AUTH_LOGIN_PATH = 'custom-portal/';
+      assert.equal(getLoginPath(), '/custom-portal');
+      assert.equal(safeNextPath('/custom-portal'), '/');
+      assert.equal(safeNextPath('/custom-portal?reauth=1'), '/');
+      process.env.AUTH_LOGIN_PATH = '/api/steal';
+      assert.equal(getLoginPath(), '/login', 'AUTH_LOGIN_PATH under /api must fall back to /login');
+      process.env.AUTH_LOGIN_PATH = '//evil.example';
+      assert.equal(getLoginPath(), '/login', 'Protocol-relative AUTH_LOGIN_PATH must fall back to /login');
+
+      // Server-key protection lock (blocks non-admin submission of server/protected keys)
+      process.env.AI_LLM_API_KEY = 'sk-unit-server-llm-secret';
+      process.env.AUTH_PROTECTED_KEYS = 'sk-unit-extra-secret-a, sk-unit-extra-secret-b';
+      assert.throws(
+        () => resolveAiConfig({ llmApiKey: 'sk-unit-server-llm-secret' }, { allowEnvKeys: false }),
+        (err: unknown) => isProtectedServerKeyError(err),
+        'Non-admin submitting server AI_LLM_API_KEY must be blocked',
+      );
+      assert.throws(
+        () => resolveAiConfig({ visionApiKey: 'Bearer sk-unit-extra-secret-b' }, { allowEnvKeys: false }),
+        (err: unknown) => isProtectedServerKeyError(err),
+        'Non-admin submitting AUTH_PROTECTED_KEYS with Bearer prefix must be blocked',
+      );
+      const adminAllowed = resolveAiConfig(
+        { llmApiKey: 'sk-unit-server-llm-secret' },
+        { allowEnvKeys: true },
+      );
+      assert.equal(adminAllowed.llmApiKey, 'sk-unit-server-llm-secret', 'Admin may use server-protected key');
+      const guestOwnKey = resolveAiConfig(
+        { llmApiKey: 'sk-guest-personal-key-001' },
+        { allowEnvKeys: false },
+      );
+      assert.equal(guestOwnKey.llmApiKey, 'sk-guest-personal-key-001', 'Non-admin own key must pass');
+    } finally {
+      if (savedLoginPath === undefined) delete process.env.AUTH_LOGIN_PATH;
+      else process.env.AUTH_LOGIN_PATH = savedLoginPath;
+      if (savedProtectedKeys === undefined) delete process.env.AUTH_PROTECTED_KEYS;
+      else process.env.AUTH_PROTECTED_KEYS = savedProtectedKeys;
+      if (savedUnitLlmKey === undefined) delete process.env.AI_LLM_API_KEY;
+      else process.env.AI_LLM_API_KEY = savedUnitLlmKey;
+    }
     assert.equal(normalizeUsername('  Alice.Dev@Team.CN '), 'alice.dev@team.cn');
     assert.equal(isValidUsername('alice.dev@team.cn'), true);
     assert.equal(isValidUsername('ab'), false);
@@ -963,6 +1015,8 @@ async function runGuestByokLiveSuite(): Promise<void> {
       ...process.env,
       AUTH_ENABLED: 'true',
       AUTH_ACCESS_MODE: 'guest-byok',
+      AUTH_LOGIN_PATH: '/custom-admin-portal',
+      AUTH_PROTECTED_KEYS: 'sk-test-extra-protected-key-999',
       AUTH_SECRET: TEST_SECRET,
       AUTH_REGISTRATION_MODE: 'closed',
       AUTH_ALLOW_SERVER_KEYS: 'admin',
@@ -1044,6 +1098,54 @@ async function runGuestByokLiveSuite(): Promise<void> {
     assert.equal(guestAMe.allowServerKeys, false);
     assert.equal(guestAMe.registrationMode, 'closed');
     assert.equal(guestAMe.user, null);
+    assert.ok(
+      !JSON.stringify(guestAMe).includes('custom-admin-portal'),
+      'Unauth /api/auth/me must never leak custom AUTH_LOGIN_PATH',
+    );
+
+    // Custom AUTH_LOGIN_PATH hides /login behind 404 while serving login UI at /custom-admin-portal
+    const hiddenLoginRes = await fetch(`${GUEST_BASE_URL}/login`, { redirect: 'manual' });
+    assert.equal(hiddenLoginRes.status, 404, 'GET /login must return 404 when AUTH_LOGIN_PATH is customized');
+    const customLoginRes = await fetch(`${GUEST_BASE_URL}/custom-admin-portal`, { redirect: 'manual' });
+    assert.equal(customLoginRes.status, 200, 'GET /custom-admin-portal must return 200');
+
+    // Server-key theft lock: Guest submitting server key or AUTH_PROTECTED_KEYS gets 403 SERVER_KEY_PROTECTED
+    const stolenTestRes = await fetch(`${GUEST_BASE_URL}/api/ai/test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: guestACookie },
+      body: JSON.stringify({
+        target: 'llm',
+        aiConfig: { llmApiKey: 'sk-test-server-secret-key-1234567890' },
+      }),
+    });
+    assert.equal(stolenTestRes.status, 403, 'Guest submitting server AI_LLM_API_KEY to /api/ai/test must get 403');
+    const stolenTestBody = (await stolenTestRes.json()) as { code?: string };
+    assert.equal(stolenTestBody.code, 'SERVER_KEY_PROTECTED');
+
+    const stolenOutlineRes = await fetch(`${GUEST_BASE_URL}/api/generate/outline`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: guestACookie },
+      body: JSON.stringify({
+        topic: '盗刷测试',
+        aiConfig: { llmApiKey: 'Bearer sk-test-extra-protected-key-999' },
+      }),
+    });
+    assert.equal(stolenOutlineRes.status, 403, 'Guest submitting AUTH_PROTECTED_KEYS to /api/generate/outline must get 403');
+    const stolenOutlineBody = (await stolenOutlineRes.json()) as { code?: string };
+    assert.equal(stolenOutlineBody.code, 'SERVER_KEY_PROTECTED');
+
+    const stolenDeckRes = await fetch(`${GUEST_BASE_URL}/api/generate/deck`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: guestACookie },
+      body: JSON.stringify({
+        outline: {},
+        aiConfig: { visionApiKey: 'sk-test-server-vision-key-1234567890' },
+      }),
+    });
+    assert.equal(stolenDeckRes.status, 403, 'Guest submitting server AI_VISION_API_KEY to /api/generate/deck must get 403');
+    const stolenDeckBody = (await stolenDeckRes.json()) as { code?: string };
+    assert.equal(stolenDeckBody.code, 'SERVER_KEY_PROTECTED');
+    console.log('  [PASS] Custom AUTH_LOGIN_PATH (/login=404) & 403 SERVER_KEY_PROTECTED guest lock');
 
     const guestAUsersRes = await fetch(`${GUEST_BASE_URL}/api/auth/users`, {
       headers: { Cookie: guestACookie },
@@ -1231,8 +1333,13 @@ async function runGuestByokLiveSuite(): Promise<void> {
     await page.screenshot({ path: guestHomeShot, fullPage: false });
     console.log(`  [SHOT] ${guestHomeShot}`);
 
-    // 5b. /login after admin exists -> Admin-Only form with ZERO Register tab
-    await page.goto(`${GUEST_BASE_URL}/login`, { waitUntil: 'networkidle' });
+    // 5b. Custom login path (/custom-admin-portal) after admin exists -> Admin-Only form with ZERO Register tab
+    await page.goto(`${GUEST_BASE_URL}/custom-admin-portal`, { waitUntil: 'networkidle' });
+    assert.equal(
+      new URL(page.url()).pathname,
+      '/custom-admin-portal',
+      `Custom login URL must stay /custom-admin-portal, got ${page.url()}`,
+    );
     await page.getByTestId('auth-form').waitFor({ state: 'visible', timeout: 10000 });
     await page.getByTestId('guest-return-link').waitFor({ state: 'visible', timeout: 5000 });
     await page.waitForTimeout(250);

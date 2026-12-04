@@ -3,8 +3,10 @@ import {
   AUTH_COOKIE_NAME,
   AUTH_GUEST_COOKIE_MAX_AGE_SECONDS,
   AUTH_GUEST_COOKIE_NAME,
+  DEFAULT_AUTH_LOGIN_PATH,
   getAccessMode,
   getAuthSecret,
+  getLoginPath,
   isAuthEnabled,
   safeNextPath,
   shouldUseSecureCookieFromRequest,
@@ -16,6 +18,13 @@ import {
 } from '@/lib/auth/session-edge';
 
 const STATIC_EXT_RE = /\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff|woff2|ttf|otf|css|js|map)$/i;
+const HIDDEN_LOGIN_404_PATH = '/_not-found';
+const INTERNAL_LOGIN_REWRITE_HEADER = 'x-sc-internal-login-rewrite';
+const INTERNAL_LOGIN_REWRITE_NONCE = (() => {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+})();
 
 function isPublicBypassPath(pathname: string): boolean {
   if (pathname.startsWith('/_next/')) return true;
@@ -70,14 +79,50 @@ export async function middleware(req: NextRequest) {
   }
 
   const { pathname } = req.nextUrl;
-  if (isPublicBypassPath(pathname)) {
+  if (pathname === HIDDEN_LOGIN_404_PATH || isPublicBypassPath(pathname)) {
     return NextResponse.next();
   }
 
+  const loginPath = getLoginPath();
+  const hasCustomLoginPath = loginPath !== DEFAULT_AUTH_LOGIN_PATH;
+
+  // Allow the internal rewrite from custom AUTH_LOGIN_PATH -> /login to render /login
+  // while keeping direct external hits to /login hidden behind HTTP 404.
+  if (
+    hasCustomLoginPath &&
+    (pathname === DEFAULT_AUTH_LOGIN_PATH || pathname.startsWith(`${DEFAULT_AUTH_LOGIN_PATH}/`))
+  ) {
+    if (
+      pathname === DEFAULT_AUTH_LOGIN_PATH &&
+      req.headers.get(INTERNAL_LOGIN_REWRITE_HEADER) === INTERNAL_LOGIN_REWRITE_NONCE
+    ) {
+      const cleanHeaders = new Headers(req.headers);
+      cleanHeaders.delete(INTERNAL_LOGIN_REWRITE_HEADER);
+      return NextResponse.next({ request: { headers: cleanHeaders } });
+    }
+    const notFoundUrl = req.nextUrl.clone();
+    notFoundUrl.pathname = HIDDEN_LOGIN_404_PATH;
+    notFoundUrl.search = '';
+    return NextResponse.rewrite(notFoundUrl, { status: 404 });
+  }
+
+  const serveLoginRoute = () => {
+    if (!hasCustomLoginPath) {
+      return NextResponse.next();
+    }
+    const rewriteUrl = req.nextUrl.clone();
+    rewriteUrl.pathname = DEFAULT_AUTH_LOGIN_PATH;
+    const rewriteHeaders = new Headers(req.headers);
+    rewriteHeaders.set(INTERNAL_LOGIN_REWRITE_HEADER, INTERNAL_LOGIN_REWRITE_NONCE);
+    return NextResponse.rewrite(rewriteUrl, {
+      request: { headers: rewriteHeaders },
+    });
+  };
+
   const secret = getAuthSecret();
   if (!secret) {
-    if (pathname === '/login') {
-      return NextResponse.next();
+    if (pathname === loginPath) {
+      return serveLoginRoute();
     }
     return NextResponse.json(
       {
@@ -91,13 +136,13 @@ export async function middleware(req: NextRequest) {
   const token = req.cookies.get(AUTH_COOKIE_NAME)?.value;
   const payload = await verifySessionTokenEdge(token, secret);
 
-  if (pathname === '/login') {
+  if (pathname === loginPath) {
     if (payload && req.nextUrl.searchParams.get('reauth') !== '1') {
       const nextTarget = safeNextPath(req.nextUrl.searchParams.get('next'));
       const redirectUrl = new URL(nextTarget, resolvePublicOrigin(req));
       return NextResponse.redirect(redirectUrl);
     }
-    return NextResponse.next();
+    return serveLoginRoute();
   }
 
   if (payload) {
@@ -143,9 +188,11 @@ export async function middleware(req: NextRequest) {
 
   const requestedPath = `${pathname}${req.nextUrl.search}`;
   const safeNext = safeNextPath(requestedPath);
-  const loginPath =
-    safeNext && safeNext !== '/' ? `/login?next=${encodeURIComponent(safeNext)}` : '/login';
-  return NextResponse.redirect(new URL(loginPath, resolvePublicOrigin(req)));
+  const loginRedirect =
+    safeNext && safeNext !== '/'
+      ? `${loginPath}?next=${encodeURIComponent(safeNext)}`
+      : loginPath;
+  return NextResponse.redirect(new URL(loginRedirect, resolvePublicOrigin(req)));
 }
 
 export const config = {

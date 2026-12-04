@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { resolveAiConfig, type AiProviderConfig } from '@/lib/ai/config';
+import {
+  isProtectedServerKeyError,
+  resolveAiConfig,
+  type AiProviderConfig,
+} from '@/lib/ai/config';
 import { makeoverParsedPptxToDeck } from '@/lib/ai/pipeline';
 import { requireAuth } from '@/lib/auth/guard';
 import { parsePptxViaPython } from '@/lib/python/bridge';
@@ -73,6 +77,9 @@ export async function POST(req: NextRequest) {
       originalSlideCount: parsed.slideCount,
     });
   } catch (err) {
+    if (isProtectedServerKeyError(err)) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: 403 });
+    }
     const message = err instanceof Error ? err.message : 'PPTX 解析与重构失败';
     return NextResponse.json({ error: message }, { status: 500 });
   }

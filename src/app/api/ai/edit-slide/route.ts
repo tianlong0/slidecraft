@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { resolveAiConfig, type AiProviderConfig } from '@/lib/ai/config';
+import {
+  isProtectedServerKeyError,
+  resolveAiConfig,
+  type AiProviderConfig,
+} from '@/lib/ai/config';
 import { requireAuth } from '@/lib/auth/guard';
 import { enforceGuestApiRateLimit } from '@/lib/auth/rate-limit';
 import {
@@ -1243,6 +1247,9 @@ ${JSON.stringify(compactEls)}
       usedAi: false,
     });
   } catch (err) {
+    if (isProtectedServerKeyError(err)) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: 403 });
+    }
     const message = err instanceof Error ? err.message : '单页 AI 编辑失败';
     return NextResponse.json({ error: message }, { status: 400 });
   }

@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { resolveAiConfig, type AiProviderConfig } from '@/lib/ai/config';
+import {
+  isProtectedServerKeyError,
+  resolveAiConfig,
+  type AiProviderConfig,
+} from '@/lib/ai/config';
 import { testImageConnection } from '@/lib/ai/image-provider';
 import { testLlmConnection, testVisionConnection } from '@/lib/ai/llm-provider';
 import { requireAuth } from '@/lib/auth/guard';
@@ -34,6 +38,12 @@ export async function POST(req: NextRequest) {
     const result = await testLlmConnection(config);
     return NextResponse.json(result);
   } catch (err) {
+    if (isProtectedServerKeyError(err)) {
+      return NextResponse.json(
+        { ok: false, error: err.message, code: err.code },
+        { status: 403 },
+      );
+    }
     const rawMessage = err instanceof Error ? err.message : '模型连通性测试失败';
     const cause =
       err && typeof err === 'object' && 'cause' in err

@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { resolveAiConfig, type AiProviderConfig } from '@/lib/ai/config';
+import {
+  isProtectedServerKeyError,
+  resolveAiConfig,
+  type AiProviderConfig,
+} from '@/lib/ai/config';
 import { generateLayeredVisualAsset } from '@/lib/ai/image-provider';
 import { requireAuth } from '@/lib/auth/guard';
 import { enforceGuestApiRateLimit } from '@/lib/auth/rate-limit';
@@ -55,6 +59,9 @@ export async function POST(req: NextRequest) {
       source: result.source,
     });
   } catch (err) {
+    if (isProtectedServerKeyError(err)) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: 403 });
+    }
     const message = err instanceof Error ? err.message : '单页重新生图失败';
     return NextResponse.json({ error: message }, { status: 400 });
   }

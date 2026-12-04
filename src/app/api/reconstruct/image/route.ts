@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   hasUsableVisionConfig,
   isPermanentVisionApiError,
+  isProtectedServerKeyError,
   resolveAiConfig,
   type AiProviderConfig,
 } from '@/lib/ai/config';
@@ -1765,6 +1766,9 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (err) {
+    if (isProtectedServerKeyError(err)) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: 403 });
+    }
     const message = err instanceof Error ? err.message : '参考图还原失败';
     if (err instanceof VisionKeyRequiredError) {
       return NextResponse.json({ error: message, code: err.code }, { status: 400 });

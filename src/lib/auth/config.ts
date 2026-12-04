@@ -37,8 +37,10 @@ export const AUTH_GUEST_COOKIE_MAX_AGE_SECONDS = 7 * 86400;
 export const AUTH_SECRET_MIN_LENGTH = 32;
 export const AUTH_MIN_PASSWORD_LENGTH = 8;
 export const AUTH_MAX_PASSWORD_LENGTH = 128;
+export const DEFAULT_AUTH_LOGIN_PATH = '/login';
 
 const USERNAME_RE = /^[a-z0-9][a-z0-9._@+-]{2,63}$/;
+const LOGIN_PATH_RE = /^\/[a-zA-Z0-9][a-zA-Z0-9/_-]{0,63}$/;
 
 function parseBooleanEnv(raw?: string): boolean | null {
   const v = (raw || '').trim().toLowerCase();
@@ -148,6 +150,35 @@ export function getAuthDataDir(): string {
   return custom || 'data/auth';
 }
 
+/**
+ * Configurable login page path (default `/login`).
+ * Setting e.g. `AUTH_LOGIN_PATH=/admin-portal` serves the login UI at that path
+ * and hides `/login` behind HTTP 404.
+ */
+export function getLoginPath(): string {
+  const raw = (process.env.AUTH_LOGIN_PATH || '').trim();
+  if (!raw) return DEFAULT_AUTH_LOGIN_PATH;
+  const prefixed = raw.startsWith('/') ? raw : `/${raw}`;
+  const normalized = prefixed.replace(/\/+$/, '');
+  if (!normalized || normalized === '/' || normalized.includes('//')) {
+    return DEFAULT_AUTH_LOGIN_PATH;
+  }
+  if (!LOGIN_PATH_RE.test(normalized)) {
+    return DEFAULT_AUTH_LOGIN_PATH;
+  }
+  const lower = normalized.toLowerCase();
+  if (
+    lower === '/api' ||
+    lower.startsWith('/api/') ||
+    lower === '/_next' ||
+    lower.startsWith('/_next/') ||
+    lower === '/favicon.ico'
+  ) {
+    return DEFAULT_AUTH_LOGIN_PATH;
+  }
+  return normalized;
+}
+
 export function normalizeUsername(raw: string): string {
   return (raw || '').trim().toLowerCase();
 }
@@ -168,7 +199,7 @@ export function validatePasswordStrength(password: string): string | null {
 
 /**
  * Open-redirect guard for `?next=` parameters.
- * Only permits same-origin relative paths starting with a single `/` and excludes `/login`.
+ * Only permits same-origin relative paths starting with a single `/` and excludes login routes.
  */
 export function safeNextPath(raw?: string | null): string {
   if (!raw) return '/';
@@ -180,7 +211,15 @@ export function safeNextPath(raw?: string | null): string {
     const parsed = new URL(trimmed, 'http://localhost');
     if (parsed.origin !== 'http://localhost') return '/';
     if (!parsed.pathname.startsWith('/') || parsed.pathname.startsWith('//')) return '/';
-    if (parsed.pathname === '/login' || parsed.pathname.startsWith('/login/')) return '/';
+    const configuredLoginPath = getLoginPath();
+    if (
+      parsed.pathname === DEFAULT_AUTH_LOGIN_PATH ||
+      parsed.pathname.startsWith(`${DEFAULT_AUTH_LOGIN_PATH}/`) ||
+      parsed.pathname === configuredLoginPath ||
+      parsed.pathname.startsWith(`${configuredLoginPath}/`)
+    ) {
+      return '/';
+    }
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return '/';
