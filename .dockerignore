@@ -1,0 +1,28 @@
+# Dependencies & build caches
+node_modules
+.next
+out
+build
+coverage
+*.tsbuildinfo
+
+# Runtime data & local environments
+data
+.venv
+venv
+**/__pycache__
+**/*.py[cod]
+.env
+.env.*
+!.env.example
+
+# VCS, docs media & internal files
+.git
+.gitignore
+.agents
+AGENTS.md
+scripts
+docs/images
+*.log
+.DS_Store
+Thumbs.db

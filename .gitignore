@@ -1,0 +1,59 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# next.js & build outputs
+/.next/
+/out/
+/build
+
+# python virtual environments & bytecode
+/.venv/
+/venv/
+**/__pycache__/
+*.py[cod]
+*$py.class
+
+# local env files (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+
+# runtime generated decks, exports & auth state
+/data/
+
+# internal agent rules, skills & scratch artifacts
+/.agents/
+/AGENTS.md
+
+# internal regression & audit scripts (keep public self-contained verifiers)
+/scripts/*
+!/scripts/verify-e2e.ts
+!/scripts/verify-auth.ts
+
+# typescript & generated types
+*.tsbuildinfo
+next-env.d.ts
+
+# debug logs & temporary files
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+*.tmp
+*.bak
+
+# os & misc
+.DS_Store
+Thumbs.db
+*.pem

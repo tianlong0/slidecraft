@@ -1,0 +1,62 @@
+services:
+  slidecraft:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: slidecraft-ai:latest
+    container_name: slidecraft
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    # Optional: uncomment if you store server-side API keys or auth settings in .env.local
+    # env_file:
+    #   - .env.local
+    environment:
+      NODE_ENV: production
+      # Multi-user authentication (opt-in; leave AUTH_ENABLED=false for quick local / BYOK start)
+      AUTH_ENABLED: ${AUTH_ENABLED:-false}
+      # Access mode when AUTH_ENABLED=true:
+      # - required: all pages/APIs require account login
+      # - guest-byok: public guests bring their own API keys with isolated temporary storage
+      AUTH_ACCESS_MODE: ${AUTH_ACCESS_MODE:-required}
+      AUTH_GUEST_TTL_HOURS: ${AUTH_GUEST_TTL_HOURS:-48}
+      # Required (>=32 random chars, e.g. `openssl rand -hex 32`) whenever AUTH_ENABLED=true
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      # invite | open | closed
+      AUTH_REGISTRATION_MODE: ${AUTH_REGISTRATION_MODE:-invite}
+      # Comma-separated invite codes when AUTH_REGISTRATION_MODE=invite
+      AUTH_INVITE_CODES: ${AUTH_INVITE_CODES:-}
+      # Who may use server-side AI_*_API_KEY fallbacks: admin | all | none
+      AUTH_ALLOW_SERVER_KEYS: ${AUTH_ALLOW_SERVER_KEYS:-admin}
+      # Optional server-side AI defaults (users can also configure all keys directly in the UI)
+      AI_LLM_BASE_URL: ${AI_LLM_BASE_URL:-https://api.deepseek.com/v1}
+      AI_LLM_API_KEY: ${AI_LLM_API_KEY:-}
+      AI_LLM_MODEL: ${AI_LLM_MODEL:-deepseek-flash}
+      AI_LLM_THINKING_LEVEL: ${AI_LLM_THINKING_LEVEL:-auto}
+      AI_VISION_BASE_URL: ${AI_VISION_BASE_URL:-}
+      AI_VISION_API_KEY: ${AI_VISION_API_KEY:-}
+      AI_VISION_MODEL: ${AI_VISION_MODEL:-}
+      AI_VISION_THINKING_LEVEL: ${AI_VISION_THINKING_LEVEL:-auto}
+      AI_ENABLE_VISION_QA: ${AI_ENABLE_VISION_QA:-false}
+      AI_ENABLE_WEB_SEARCH: ${AI_ENABLE_WEB_SEARCH:-false}
+      AI_IMAGE_PROVIDER: ${AI_IMAGE_PROVIDER:-procedural}
+      AI_IMAGE_BASE_URL: ${AI_IMAGE_BASE_URL:-}
+      AI_IMAGE_API_KEY: ${AI_IMAGE_API_KEY:-}
+      AI_IMAGE_MODEL: ${AI_IMAGE_MODEL:-}
+      AI_ASSET_PROVIDER: ${AI_ASSET_PROVIDER:-auto}
+      AI_ASSET_BASE_URL: ${AI_ASSET_BASE_URL:-}
+      AI_ASSET_API_KEY: ${AI_ASSET_API_KEY:-}
+      AI_ASSET_MODEL: ${AI_ASSET_MODEL:-}
+    volumes:
+      - ./data:/app/data
+      - slidecraft-models:/root/.cache/aippt/models
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3000/api/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 25s
+
+volumes:
+  slidecraft-models:

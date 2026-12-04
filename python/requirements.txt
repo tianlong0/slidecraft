@@ -1,0 +1,23 @@
+# SlideCraft AI — Python Vision, OCR, Layout & Document Worker Dependencies
+# Tested on Python 3.11+ (Windows, macOS, Linux amd64/arm64).
+# Uses headless OpenCV (do not install GUI `opencv-python` alongside it).
+# Note: `python/layout_detector.py` runs PP-DocLayoutV3 directly via `onnxruntime`
+# and caches the ONNX weights on first run (no `rapid-layout` package required).
+
+# Core image processing & numerical array runtime
+opencv-python-headless>=4.10.0
+numpy>=1.26.0,<3.0.0
+pillow>=10.0.0
+
+# OCR & ONNX layout inference (CPUExecutionProvider, zero PyTorch/CUDA required)
+rapidocr>=2.0.0
+onnxruntime>=1.18.0
+shapely>=2.0.5
+pyclipper>=1.3.0
+PyYAML>=6.0
+requests>=2.31.0
+
+# PDF rendering & native .pptx parsing / template filling
+pymupdf>=1.24.0
+python-pptx>=1.0.0
+lxml>=5.0.0
