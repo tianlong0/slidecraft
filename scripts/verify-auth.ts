@@ -1104,10 +1104,21 @@ async function runGuestByokLiveSuite(): Promise<void> {
     );
 
     // Custom AUTH_LOGIN_PATH hides /login behind 404 while serving login UI at /custom-admin-portal
+    // (tested both directly and behind simulated HTTPS reverse-proxy headers)
     const hiddenLoginRes = await fetch(`${GUEST_BASE_URL}/login`, { redirect: 'manual' });
     assert.equal(hiddenLoginRes.status, 404, 'GET /login must return 404 when AUTH_LOGIN_PATH is customized');
     const customLoginRes = await fetch(`${GUEST_BASE_URL}/custom-admin-portal`, { redirect: 'manual' });
     assert.equal(customLoginRes.status, 200, 'GET /custom-admin-portal must return 200');
+    const proxiedHiddenLoginRes = await fetch(`${GUEST_BASE_URL}/login`, {
+      redirect: 'manual',
+      headers: { 'X-Forwarded-Proto': 'https', 'X-Forwarded-Host': 'demo.example.com' },
+    });
+    assert.equal(proxiedHiddenLoginRes.status, 404, 'Proxied HTTPS GET /login must return 404 (not EPROTO 500)');
+    const proxiedCustomLoginRes = await fetch(`${GUEST_BASE_URL}/custom-admin-portal`, {
+      redirect: 'manual',
+      headers: { 'X-Forwarded-Proto': 'https', 'X-Forwarded-Host': 'demo.example.com' },
+    });
+    assert.equal(proxiedCustomLoginRes.status, 200, 'Proxied HTTPS GET /custom-admin-portal must return 200 (not EPROTO 500)');
 
     // Server-key theft lock: Guest submitting server key or AUTH_PROTECTED_KEYS gets 403 SERVER_KEY_PROTECTED
     const stolenTestRes = await fetch(`${GUEST_BASE_URL}/api/ai/test`, {

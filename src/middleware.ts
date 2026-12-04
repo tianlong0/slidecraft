@@ -86,6 +86,24 @@ export async function middleware(req: NextRequest) {
   const loginPath = getLoginPath();
   const hasCustomLoginPath = loginPath !== DEFAULT_AUTH_LOGIN_PATH;
 
+  const buildInternalRewriteUrl = (targetPathname: string, keepSearch: boolean): URL => {
+    const rewriteUrl = req.nextUrl.clone();
+    // Behind HTTPS reverse proxies (Caddy/Nginx/Cloudflare), Next.js may populate
+    // `req.nextUrl` with `https://localhost:3000`, which causes NextResponse.rewrite
+    // to proxy over TLS to the plain-HTTP loopback server (EPROTO 500).
+    if (
+      rewriteUrl.protocol === 'https:' &&
+      (rewriteUrl.hostname === 'localhost' || rewriteUrl.hostname === '127.0.0.1')
+    ) {
+      rewriteUrl.protocol = 'http:';
+    }
+    rewriteUrl.pathname = targetPathname;
+    if (!keepSearch) {
+      rewriteUrl.search = '';
+    }
+    return rewriteUrl;
+  };
+
   // Allow the internal rewrite from custom AUTH_LOGIN_PATH -> /login to render /login
   // while keeping direct external hits to /login hidden behind HTTP 404.
   if (
@@ -100,21 +118,18 @@ export async function middleware(req: NextRequest) {
       cleanHeaders.delete(INTERNAL_LOGIN_REWRITE_HEADER);
       return NextResponse.next({ request: { headers: cleanHeaders } });
     }
-    const notFoundUrl = req.nextUrl.clone();
-    notFoundUrl.pathname = HIDDEN_LOGIN_404_PATH;
-    notFoundUrl.search = '';
-    return NextResponse.rewrite(notFoundUrl, { status: 404 });
+    return NextResponse.rewrite(buildInternalRewriteUrl(HIDDEN_LOGIN_404_PATH, false), {
+      status: 404,
+    });
   }
 
   const serveLoginRoute = () => {
     if (!hasCustomLoginPath) {
       return NextResponse.next();
     }
-    const rewriteUrl = req.nextUrl.clone();
-    rewriteUrl.pathname = DEFAULT_AUTH_LOGIN_PATH;
     const rewriteHeaders = new Headers(req.headers);
     rewriteHeaders.set(INTERNAL_LOGIN_REWRITE_HEADER, INTERNAL_LOGIN_REWRITE_NONCE);
-    return NextResponse.rewrite(rewriteUrl, {
+    return NextResponse.rewrite(buildInternalRewriteUrl(DEFAULT_AUTH_LOGIN_PATH, true), {
       request: { headers: rewriteHeaders },
     });
   };
